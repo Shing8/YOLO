@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>帽子检测系统（精准版）</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 微软雅黑, Arial;
+        }
+        body {
+            padding: 30px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 0 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 20px;
+        }
+        .upload-area {
+            border: 2px dashed #ccc;
+            border-radius: 8px;
+            padding: 30px;
+            text-align: center;
+            margin-bottom: 20px;
+            cursor: pointer;
+        }
+        .upload-area:hover {
+            border-color: #0088ff;
+        }
+        #file-input {
+            display: none;
+        }
+        .btn {
+            background: #0088ff;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-top: 10px;
+        }
+        .btn:hover {
+            background: #0066cc;
+        }
+        .preview-area {
+            margin-top: 20px;
+            display: none;
+        }
+        .preview-container {
+            position: relative;
+            max-width: 100%;
+            margin-top: 10px;
+        }
+        .preview-img {
+            max-width: 100%;
+            border: 1px solid #eee;
+            border-radius: 4px;
+        }
+        .detect-box {
+            position: absolute;
+            border: 2px solid #00ff00;
+            background: rgba(0,255,0,0.1);
+            pointer-events: none;
+        }
+        .detect-label {
+            position: absolute;
+            top: -20px;
+            left: 0;
+            background: #00ff00;
+            color: white;
+            font-size: 12px;
+            padding: 2px 6px;
+            border-radius: 3px;
+        }
+        .result-info {
+            margin-top: 10px;
+            padding: 10px;
+            background: #f8f8f8;
+            border-radius: 4px;
+        }
+        .loading {
+            text-align: center;
+            margin: 20px 0;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>帽子检测系统</h1>
+
+        <!-- 上传区域 -->
+        <div class="upload-area" onclick="document.getElementById('file-input').click()">
+            <h3>点击上传检测图片</h3>
+            <p>支持格式：jpg/png/jpeg</p>
+            <input type="file" id="file-input" accept=".jpg,.png,.jpeg" onchange="showFileName()">
+        </div>
+        <div style="text-align: center;">
+            <p id="file-name" style="margin: 10px 0;"></p>
+            <button class="btn" onclick="detectImage()">开始检测</button>
+        </div>
+
+        <!-- 加载提示 -->
+        <div class="loading" id="loading">
+            <p>正在检测中，请稍候...</p>
+        </div>
+
+        <!-- 预览和结果区域 -->
+        <div class="preview-area" id="preview-area">
+            <div class="result-info">
+                <p>检测结果：<span id="result-msg">成功</span> | 目标数量：<span id="target-count">0</span></p>
+            </div>
+            <div class="preview-container" id="preview-container">
+                <img class="preview-img" id="result-img" src="" alt="检测结果">
+                <!-- 检测框会动态生成在这里 -->
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let selectedFile = null;
+
+        // 显示上传的文件名
+        function showFileName() {
+            const file = document.getElementById('file-input').files[0];
+            if (file) {
+                selectedFile = file;
+                document.getElementById('file-name').textContent = `已选择：${file.name} (${(file.size/1024).toFixed(2)}KB)`;
+            }
+        }
+
+        // 检测图片核心函数
+        async function detectImage() {
+            if (!selectedFile) {
+                alert('请先选择图片！');
+                return;
+            }
+
+            // 显示加载，隐藏结果
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('preview-area').style.display = 'none';
+
+            // 构建FormData
+            const formData = new FormData();
+            formData.append('file', selectedFile);
+
+            try {
+                // 调用后端接口
+                const response = await fetch('/api/detect', {
+                    method: 'POST',
+                    body: formData
+                });
+                const res = await response.json();
+
+                // 隐藏加载
+                document.getElementById('loading').style.display = 'none';
+
+                if (res.code === 200) {
+                    // 显示结果区域
+                    document.getElementById('preview-area').style.display = 'block';
+                    document.getElementById('result-msg').textContent = res.msg;
+                    document.getElementById('target-count').textContent = res.data.target_count;
+
+                    // 显示检测后的图片
+                    const img = document.getElementById('result-img');
+                    img.src = res.data.result_url + '?t=' + new Date().getTime(); // 防止缓存
+
+                    // 等待图片加载完成后绘制检测框
+                    // 在 img.onload 内部修改绘制逻辑
+                    img.onload = function() {
+                        const previewContainer = document.getElementById('preview-container');
+                        const oldBoxes = previewContainer.querySelectorAll('.detect-box');
+                        oldBoxes.forEach(box => box.remove());
+
+                        // 计算缩放比例
+                        const scaleX = img.clientWidth / img.naturalWidth;
+                        const scaleY = img.clientHeight / img.naturalHeight;
+
+                        res.data.boxes.forEach(box => {
+                        const detectBox = document.createElement('div');
+                        detectBox.className = 'detect-box';
+
+                        // 关键修复：原始坐标 * 缩放比例
+                        detectBox.style.left = `${box.x1 * scaleX}px`;
+                        detectBox.style.top = `${box.y1 * scaleY}px`;
+                        detectBox.style.width = `${(box.x2 - box.x1) * scaleX}px`;
+                        detectBox.style.height = `${(box.y2 - box.y1) * scaleY}px`;
+
+                        const label = document.createElement('div');
+                        label.className = 'detect-label';
+                        // 这里可以根据业务逻辑处理中文显示
+                        label.textContent = `${box.cls_name} (${box.conf})`;
+                        detectBox.appendChild(label);
+
+                        previewContainer.appendChild(detectBox);
+                        });
+                    };
+                } else {
+                    alert('检测失败：' + res.msg);
+                }
+            } catch (error) {
+                document.getElementById('loading').style.display = 'none';
+                alert('接口调用失败：' + error.message);
+            }
+        }
+    </script>
+</body>
+</html>
